@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Plants vs. Zombies 2D</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+    }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: #1b2418;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      color: #fff;
+    }
+    #hud {
+      width: 900px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #2c3a24;
+      border: 3px solid #5c7a43;
+      border-radius: 10px 10px 0 0;
+      padding: 10px 16px;
+      gap: 12px;
+    }
+    .sun-box {
+      background: #fff3b0;
+      color: #4a2c00;
+      font-weight: 800;
+      font-size: 20px;
+      padding: 8px 14px;
+      border-radius: 8px;
+      border: 2px solid #e09f1f;
+      min-width: 115px;
+      text-align: center;
+    }
+    .cards {
+      display: flex;
+      gap: 10px;
+    }
+    .card {
+      background: #3d5230;
+      border: 2px solid #7aa356;
+      border-radius: 8px;
+      padding: 6px 12px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      transition: transform 0.1s, background 0.15s, opacity 0.15s;
+    }
+    .card:hover:not(.disabled) {
+      transform: translateY(-2px);
+      background: #4b653b;
+    }
+    .card.selected {
+      border-color: #ffd166;
+      box-shadow: 0 0 12px rgba(255, 209, 102, 0.75);
+      background: #577544;
+    }
+    .card.disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    .card .cost {
+      font-weight: 700;
+      color: #ffe680;
+    }
+    .stats {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      font-weight: 700;
+    }
+    button#restartBtn {
+      background: #d9534f;
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      padding: 8px 14px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    button#restartBtn:hover {
+      background: #c9302c;
+    }
+    canvas {
+      display: block;
+      background: #4c8c38;
+      border: 3px solid #5c7a43;
+      border-top: none;
+      border-radius: 0 0 10px 10px;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div id="hud">
+    <div class="sun-box" id="sunDisplay">☀ 100</div>
+    <div class="cards">
+      <div class="card" id="card-sunflower" data-type="sunflower">
+        <span>🌻</span>
+        <div>
+          <div><strong>Sunflower</strong></div>
+          <div class="cost">50 Sun</div>
+        </div>
+      </div>
+      <div class="card" id="card-peashooter" data-type="peashooter">
+        <span>🌱</span>
+        <div>
+          <div><strong>Peashooter</strong></div>
+          <div class="cost">100 Sun</div>
+        </div>
+      </div>
+    </div>
+    <div class="stats">
+      <span id="waveDisplay">Wave: 1 / 5</span>
+      <span id="scoreDisplay">Score: 0</span>
+      <button id="restartBtn">Restart</button>
+    </div>
+  </div>
+  <canvas id="gameCanvas" width="900" height="500"></canvas>
+
+  <script>
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+
+    const ROWS = 5;
+    const COLS = 9;
+    const CELL_W = canvas.width / COLS;   // 100px
+    const CELL_H = canvas.height / ROWS;  // 100px
+
+    const COSTS = {
+      sunflower: 50,
+      peashooter: 100,
+    };
+
+    const MAX_WAVES = 5;
+
+    let sun, score, wave, zombiesToSpawn, spawnTimer, skySunTimer, gameOver, victory;
+    let selectedPlant = null;
+    let plants = [];
+    let zombies = [];
+    let peas = [];
+    let suns = [];
+    let lastTime = 0;
+
+    const sunDisplay = document.getElementById("sunDisplay");
+    const waveDisplay = document.getElementById("waveDisplay");
+    const scoreDisplay = document.getElementById("scoreDisplay");
+    const cardSunflower = document.getElementById("card-sunflower");
+    const cardPeashooter = document.getElementById("card-peashooter");
+
+    function initGame() {
+      sun = 100;
+      score = 0;
+      wave = 1;
+      zombiesToSpawn = 6;
+      spawnTimer = 2.0;
+      skySunTimer = 5.0;
+      gameOver = false;
+      victory = false;
+      selectedPlant = null;
+      plants = [];
+      zombies = [];
+      peas = [];
+      suns = [];
+      updateHud();
+    }
+
+    function updateHud() {
+      sunDisplay.textContent = `☀ ${sun}`;
+      waveDisplay.textContent = `Wave: ${Math.min(wave, MAX_WAVES)} / ${MAX_WAVES}`;
+      scoreDisplay.textContent = `Score: ${score}`;
+
+      cardSunflower.classList.toggle("disabled", sun < COSTS.sunflower);
+      cardPeashooter.classList.toggle("disabled", sun < COSTS.peashooter);
+      cardSunflower.classList.toggle("selected", selectedPlant === "sunflower");
+      cardPeashooter.classList.toggle("selected", selectedPlant === "peashooter");
+    }
+
+    cardSunflower.addEventListener("click", () => {
+      if (sun < COSTS.sunflower || gameOver || victory) return;
+      selectedPlant = selectedPlant === "sunflower" ? null : "sunflower";
+      updateHud();
+    });
+
+    cardPeashooter.addEventListener("click", () => {
+      if (sun < COSTS.peashooter || gameOver || victory) return;
+      selectedPlant = selectedPlant === "peashooter" ? null : "peashooter";
+      updateHud();
+    });
+
+    document.getElementById("restartBtn").addEventListener("click", initGame);
+
+    function spawnSun(x, y, targetY = null, value = 25) {
+      suns.push({
+        x,
+        y,
+        targetY: targetY ?? (80 + Math.random() * (canvas.height - 140)),
+        radius: 22,
+        value,
+        life: 10,
+      });
+    }
+
+    function spawnZombie() {
+      const row = Math.floor(Math.random() * ROWS);
+      const isConehead = wave >= 2 && Math.random() < 0.3 + wave * 0.08;
+      const hp = isConehead ? 240 : 120;
+      zombies.push({
+        row,
+        x: canvas.width + 20,
+        y: row * CELL_H + CELL_H / 2,
+        width: 44,
+        height: 64,
+        speed: 22 + wave * 2.5,
+        hp,
+        maxHp: hp,
+        dps: 22,
+        isConehead,
+        eating: false,
+      });
+    }
+
+    canvas.addEventListener("click", (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+
+      if (gameOver || victory) return;
+
+      // 1. Check if clicking a sun pickup
+      for (let i = suns.length - 1; i >= 0; i--) {
+        const s = suns[i];
+        const dist = Math.hypot(mx - s.x, my - s.y);
+        if (dist <= s.radius + 8) {
+          sun += s.value;
+          suns.splice(i, 1);
+          updateHud();
+          return;
+        }
+      }
+
+      // 2. Place selected plant on empty grid tile
+      if (!selectedPlant) return;
+      const col = Math.floor(mx / CELL_W);
+      const row = Math.floor(my / CELL_H);
+      if (col < 0 || col >= COLS || row < 0 || row >= ROWS) return;
+
+      const occupied = plants.some((p) => p.row === row && p.col === col);
+      if (occupied) return;
+
+      const cost = COSTS[selectedPlant];
+      if (sun < cost) return;
+
+      sun -= cost;
+      plants.push({
+        type: selectedPlant,
+        row,
+        col,
+        x: col * CELL_W + CELL_W / 2,
+        y: row * CELL_H + CELL_H / 2,
+        hp: 100,
+        cooldown: selectedPlant === "sunflower" ? 6.0 : 1.4,
+      });
+
+      selectedPlant = null;
+      updateHud();
+    });
+
+    function update(dt) {
+      if (gameOver || victory) return;
+
+      // Sky suns
+      skySunTimer -= dt;
+      if (skySunTimer <= 0) {
+        skySunTimer = 6.5;
+        const sx = 80 + Math.random() * (canvas.width - 160);
+        spawnSun(sx, -20);
+      }
+
+      // Update suns
+      for (let i = suns.length - 1; i >= 0; i--) {
+        const s = suns[i];
+        if (s.y < s.targetY) {
+          s.y = Math.min(s.targetY, s.y + 75 * dt);
+        } else {
+          s.life -= dt;
+          if (s.life <= 0) suns.splice(i, 1);
+        }
+      }
+
+      // Wave & zombie spawning
+      if (zombiesToSpawn > 0) {
+        spawnTimer -= dt;
+        if (spawnTimer <= 0) {
+          spawnZombie();
+          zombiesToSpawn--;
+          spawnTimer = Math.max(1.2, 4.2 - wave * 0.45);
+        }
+      } else if (zombies.length === 0) {
+        if (wave < MAX_WAVES) {
+          wave++;
+          zombiesToSpawn = 6 + wave * 3;
+          spawnTimer = 3.0;
+          updateHud();
+        } else {
+          victory = true;
+        }
+      }
+
+      // Update plants
+      for (let i = plants.length - 1; i >= 0; i--) {
+        const p = plants[i];
+        if (p.hp <= 0) {
+          plants.splice(i, 1);
+          continue;
+        }
+
+        p.cooldown -= dt;
+        if (p.type === "sunflower") {
+          if (p.cooldown <= 0) {
+            p.cooldown = 7.5;
+            spawnSun(
+              p.x + (Math.random() * 24 - 12),
+              p.y - 10,
+              p.y + 18,
+              25
+            );
+          }
+        } else if (p.type === "peashooter") {
+          const hasZombieInRow = zombies.some(
+            (z) => z.row === p.row && z.x > p.x - 10
+          );
+          if (hasZombieInRow && p.cooldown <= 0) {
+            p.cooldown = 1.45;
+            peas.push({
+              row: p.row,
+              x: p.x + 24,
+              y: p.y - 6,
+              radius: 7,
+              speed: 340,
+              damage: 25,
+            });
+          }
+        }
+      }
+
+      // Update peas
+      for (let i = peas.length - 1; i >= 0; i--) {
+        const pea = peas[i];
+        pea.x += pea.speed * dt;
+
+        if (pea.x > canvas.width + 20) {
+          peas.splice(i, 1);
+          continue;
+        }
+
+        for (let j = zombies.length - 1; j >= 0; j--) {
+          const z = zombies[j];
+          if (
+            z.row === pea.row &&
+            Math.abs(z.x - pea.x) < 22 &&
+            Math.abs(z.y - pea.y) < 34
+          ) {
+            z.hp -= pea.damage;
+            peas.splice(i, 1);
+            if (z.hp <= 0) {
+              zombies.splice(j, 1);
+              score += z.isConehead ? 150 : 100;
+              updateHud();
+            }
+            break;
+          }
+        }
+      }
+
+      // Update zombies
+      for (let i = 0; i < zombies.length; i++) {
+        const z = zombies[i];
+        const targetPlant = plants.find(
+          (p) =>
+            p.row === z.row &&
+            Math.abs(p.x - (z.x - 20)) < 36
+        );
+
+        if (targetPlant) {
+          z.eating = true;
+          targetPlant.hp -= z.dps * dt;
+        } else {
+          z.eating = false;
+          z.x -= z.speed * dt;
+        }
+
+        if (z.x < 18) {
+          gameOver = true;
+          break;
+        }
+      }
+    }
+
+    function drawLawn() {
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          ctx.fillStyle = (r + c) % 2 === 0 ? "#579e40" : "#4e9138";
+          ctx.fillRect(c * CELL_W, r * CELL_H, CELL_W, CELL_H);
+
+          ctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
+          ctx.lineWidth = 1;
+          ctx.strokeRect(c * CELL_W, r * CELL_H, CELL_W, CELL_H);
+        }
+      }
+
+      // Danger zone strip on the left
+      ctx.fillStyle = "rgba(217, 83, 79, 0.22)";
+      ctx.fillRect(0, 0, 26, canvas.height);
+    }
+
+    function drawPlants() {
+      for (const p of plants) {
+        if (p.type === "sunflower") {
+          // Stem & leaves
+          ctx.fillStyle = "#2e7d32";
+          ctx.fillRect(p.x - 4, p.y, 8, 28);
+          // Petals
+          ctx.fillStyle = "#fbc02d";
+          for (let a = 0; a < 8; a++) {
+            const ang = (a * Math.PI) / 4;
+            ctx.beginPath();
+            ctx.arc(
+              p.x + Math.cos(ang) * 16,
+              p.y - 8 + Math.sin(ang) * 16,
+              8,
+              0,
+              Math.PI * 2
+            );
+            ctx.fill();
+          }
+          // Face
+          ctx.fillStyle = "#5d4037";
+          ctx.beginPath();
+          ctx.arc(p.x, p.y - 8, 13, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (p.type === "peashooter") {
+          // Stem
+          ctx.fillStyle = "#2e7d32";
+          ctx.fillRect(p.x - 5, p.y + 4, 10, 24);
+          // Head
+          ctx.fillStyle = "#66bb6a";
+          ctx.beginPath();
+          ctx.arc(p.x, p.y - 6, 18, 0, Math.PI * 2);
+          ctx.fill();
+          // Snout
+          ctx.fillStyle = "#43a047";
+          ctx.fillRect(p.x + 10, p.y - 12, 16, 12);
+          // Eye
+          ctx.fillStyle = "#111";
+          ctx.beginPath();
+          ctx.arc(p.x + 4, p.y - 12, 3.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Plant HP bar if damaged
+        if (p.hp < 100) {
+          ctx.fillStyle = "#222";
+          ctx.fillRect(p.x - 22, p.y + 32, 44, 5);
+          ctx.fillStyle = "#76ff03";
+          ctx.fillRect(p.x - 22, p.y + 32, 44 * Math.max(0, p.hp / 100), 5);
+        }
+      }
+    }
+
+    function drawZombies() {
+      for (const z of zombies) {
+        // Body
+        ctx.fillStyle = "#5c6bc0";
+        ctx.fillRect(z.x - 14, z.y - 4, 28, 34);
+
+        // Head
+        ctx.fillStyle = "#90a4ae";
+        ctx.beginPath();
+        ctx.arc(z.x, z.y - 18, 15, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Cone hat
+        if (z.isConehead) {
+          ctx.fillStyle = "#fb8c00";
+          ctx.beginPath();
+          ctx.moveTo(z.x - 14, z.y - 26);
+          ctx.lineTo(z.x + 14, z.y - 26);
+          ctx.lineTo(z.x, z.y - 52);
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        // Eyes
+        ctx.fillStyle = "#ff1744";
+        ctx.fillRect(z.x - 8, z.y - 21, 5, 5);
+        ctx.fillRect(z.x + 2, z.y - 21, 5, 5);
+
+        // Health bar
+        ctx.fillStyle = "#222";
+        ctx.fillRect(z.x - 20, z.y - 58, 40, 5);
+        ctx.fillStyle = "#ff5252";
+        ctx.fillRect(z.x - 20, z.y - 58, 40 * Math.max(0, z.hp / z.maxHp), 5);
+      }
+    }
+
+    function drawPeas() {
+      ctx.fillStyle = "#76ff03";
+      for (const pea of peas) {
+        ctx.beginPath();
+        ctx.arc(pea.x, pea.y, pea.radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    function drawSuns() {
+      for (const s of suns) {
+        ctx.fillStyle = "#ffd54f";
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.radius, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = "#ff8f00";
+        ctx.lineWidth = 3;
+        ctx.stroke();
+      }
+    }
+
+    function drawOverlay(title, subtitle, color) {
+      ctx.fillStyle = "rgba(0, 0, 0, 0.65)";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      ctx.fillStyle = color;
+      ctx.font = "bold 48px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(title, canvas.width / 2, canvas.height / 2 - 15);
+
+      ctx.fillStyle = "#fff";
+      ctx.font = "22px system-ui, sans-serif";
+      ctx.fillText(subtitle, canvas.width / 2, canvas.height / 2 + 30);
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      drawLawn();
+      drawPlants();
+      drawZombies();
+      drawPeas();
+      drawSuns();
+
+      if (gameOver) {
+        drawOverlay("THE ZOMBIES ATE YOUR BRAINS!", "Click Restart to try again.", "#ff5252");
+      } else if (victory) {
+        drawOverlay("YOU DEFENDED THE LAWN!", `Final Score: ${score}`, "#69f0ae");
+      }
+    }
+
+    function loop(timestamp) {
+      const dt = Math.min(0.05, (timestamp - lastTime) / 1000 || 0);
+      lastTime = timestamp;
+
+      update(dt);
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    initGame();
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
